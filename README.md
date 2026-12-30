@@ -32,3 +32,6 @@ Pixel 9 Pro, Android 17, Shevery 15.0.r1190. It needs Android 12 or later. Other
 
 ## Build
 `./build.sh` runs the tests, rebuilds `module/login.dex` and writes `dist/guest-wifi-login.zip`. It needs JDK 17 and Android SDK 36, and downloads nothing.
+
+## Licence
+[MIT](LICENSE)
