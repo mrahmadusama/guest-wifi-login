@@ -14,7 +14,7 @@ After the phone restarts, start Shevery and open its home screen once. Shevery s
 **Before you delete the module**, tap **Turn off and delete password** on its page. Shevery removes only the module's own files, so otherwise the watcher runs until the phone restarts and the saved password stays.
 
 ## Updates
-Shevery offers an update when `versionCode` in this repository is higher than the one installed. Your setup is kept. Open the module's page once afterwards, so the new version takes over.
+Shevery offers an update when `versionCode` in this repository is higher than the one installed. It can take up to 6 hours to notice, unless you refresh the **Catalog** tab. Your setup is kept. Open the module's page once afterwards, so the new version takes over.
 
 ## Your password
 - It is encrypted with an Android Keystore key and stored in `/data/local/tmp/guest-wifi-login`, which only the shell user and root can read. Anything with shell access (adb, or an app you allow in Shizuku) could still have it decrypted.
@@ -31,7 +31,7 @@ A rejected password isn't sent again until you change it or tap **Log in now**. 
 Pixel 9 Pro, Android 17, Shevery 15.0.r1190. It needs Android 12 or later. Other phones are untested.
 
 ## Build
-`./build.sh` runs the tests, rebuilds `module/login.dex` and writes `dist/guest-wifi-login.zip`. It needs JDK 17 and Android SDK 36, and downloads nothing.
+`./build.sh` runs the tests, rebuilds `module/login.dex` and writes `dist/guest-wifi-login.zip`. It needs JDK 17 and Android SDK 36, and downloads nothing. `tests/phone.sh` then checks the scripts on a phone connected with adb.
 
 ## Licence
 [MIT](LICENSE)

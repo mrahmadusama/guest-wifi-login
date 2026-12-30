@@ -1,7 +1,7 @@
 id=guest-wifi-login
 name=Guest Wi-Fi Login
-version=1.1
-versionCode=2
+version=1.2
+versionCode=3
 author=mrahmadusama
 description=Signs in to a Ruckus guest Wi-Fi with your own guest password when the login expires. Open the page to set it up. Before you delete this module, tap "Turn off and delete password" on that page.
 action=action.sh
