@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guest Wi-Fi Login</title>
+<style>
+:root { color-scheme: light dark; --bg:#fbfbfd; --card:#fff; --text:#1b1c20; --soft:#5b5f69; --line:#d9dbe2; --main:#1f5fbf; --on:#fff; --good:#1b6b3a; --bad:#a3261d; --warn:#fff3d6; --warntext:#5a4100 }
+@media (prefers-color-scheme: dark) { :root { --bg:#121316; --card:#1d1f24; --text:#eceef3; --soft:#a9aeba; --line:#3a3d46; --main:#9cc0ff; --on:#0c2348; --good:#86d9a4; --bad:#ffb0a8; --warn:#3a2f12; --warntext:#ffe3a1 } }
+* { box-sizing: border-box }
+body { margin:0; padding:16px; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+main { max-width:520px; margin:auto; display:grid; gap:16px }
+section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px }
+h1 { font-size:22px; line-height:1.3; margin:0 0 4px } p { margin:0 0 12px } p:last-child { margin:0 }
+dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:12px 0 0 } dt { color:var(--soft) } dd { margin:0; text-align:right }
+label { display:block; margin:0 0 12px } label > span { display:block; font-size:14px; color:var(--soft); margin-bottom:4px }
+input:not([type=checkbox]) { width:100%; min-height:48px; padding:10px 12px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:10px }
+label.tick { display:flex; gap:12px; align-items:flex-start; min-height:48px } label.tick input { width:22px; height:22px; margin:1px 0 0; flex:none } label.tick span { color:inherit; font-size:15px; margin:0 }
+button { width:100%; min-height:48px; padding:10px 16px; font:inherit; font-weight:600; border-radius:24px; border:1px solid var(--line); background:none; color:var(--main); margin-top:8px }
+button.main { background:var(--main); color:var(--on); border-color:var(--main) } button.danger { color:var(--bad) } button:disabled { opacity:.5 }
+:focus-visible { outline:3px solid var(--main); outline-offset:2px }
+.warn { background:var(--warn); color:var(--warntext); border-radius:10px; padding:12px; margin-bottom:12px; font-size:15px }
+.good { color:var(--good) } .bad { color:var(--bad) } .soft { color:var(--soft); font-size:14px } [hidden] { display:none !important }
+</style>
+</head>
+<body>
+<main>
+  <section id="status">
+    <h1 id="headline" role="status">Checking…</h1>
+    <p id="detail" class="soft"></p>
+    <dl id="facts"></dl>
+    <button id="login" class="main" hidden>Log in now</button>
+  </section>
+
+  <section id="setup" hidden>
+    <h1>Set up</h1>
+    <p id="found" class="soft"></p>
+    <button id="find">Find the login page</button>
+    <form id="form" autocomplete="off">
+      <br>
+      <label><span>Wi-Fi name</span><input id="ssid" required autocapitalize="none" spellcheck="false"></label>
+      <label><span>Login page address</span><input id="origin" required inputmode="url" placeholder="http://…" autocapitalize="none" spellcheck="false"></label>
+      <label><span>Guest password</span><input id="password" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label class="tick"><input id="show" type="checkbox"><span>Show password</span></label>
+      <div class="warn">This login page is not encrypted. People nearby could read the password when it is sent, and a fake Wi-Fi with the same name could collect it. Don't use this password anywhere else.</div>
+      <label class="tick"><input id="agree" type="checkbox" required><span>Send my password to this address whenever this Wi-Fi asks for a login</span></label>
+      <button class="main" id="save">Save and turn on</button>
+      <button type="button" id="cancel" hidden>Cancel</button>
+    </form>
+  </section>
+
+  <section id="more" hidden>
+    <button id="change">Change password or Wi-Fi</button>
+    <button id="forget" class="danger">Turn off and delete password</button>
+    <p class="soft"><br>Do this before you delete the module. Otherwise it keeps running until the phone restarts, and the saved password stays on the phone.</p>
+  </section>
+  <p class="soft">After the phone restarts, open Shevery once so this can start again. Check that your workplace allows automatic login.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const bridge = window.Shizuku;
+
+// Runs ctl.sh and turns its name=value lines into an object. The password goes in as input, never in the command.
+function ctl(command, input) {
+  if (!bridge) return { error: "Shevery is not letting this page run commands. Turn on the module, and set module access to Full" };
+  let r;
+  try { r = JSON.parse(bridge.execWithOptions('sh "$MODDIR/ctl.sh" ' + command, JSON.stringify({ timeoutSeconds: 90, stdin: input || "" }))); }
+  catch (e) { return { error: "Shevery did not answer" }; }
+  const out = {};
+  for (const line of r.stdout.split("\n")) { const i = line.indexOf("="); if (i > 0) out[line.slice(0, i)] = line.slice(i + 1); }
+  if (!r.ok && !out.error) out.error = r.stderr.trim().slice(0, 200) || "The command did not finish";
+  return out;
+}
+
+// The bridge blocks the page, so let the new text appear first.
+function busy(text, work) {
+  $("headline").textContent = text; $("headline").className = ""; $("detail").textContent = "";
+  document.querySelectorAll("button").forEach(b => b.disabled = true);
+  requestAnimationFrame(() => setTimeout(() => {
+    try { work(); } finally { document.querySelectorAll("button").forEach(b => b.disabled = false); }
+  }, 60));
+}
+
+const when = ms => new Date(+ms).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+function show(s) {
+  const titles = { ONLINE: "Signed in", BUSY: "Signing in…", AWAY: "Waiting for your guest Wi-Fi", ERROR: "Not signed in", BLOCKED: "Password not accepted", SETUP: "Not set up yet" };
+  let title = s.setup ? titles[s.state] || "Starting" : "Not set up yet", bad = s.state === "ERROR" || s.state === "BLOCKED";
+  if (s.setup && !s.running) { title = "Turned off"; bad = true; }
+  if (s.error && !s.setup) { title = "Something is in the way"; bad = true; }
+  $("headline").textContent = title;
+  $("headline").className = bad ? "bad" : s.state === "ONLINE" ? "good" : "";
+  $("detail").textContent = !s.setup ? s.error || "Connect to the guest Wi-Fi, then set it up below." : !s.running ? "Tap Log in now to start it again." : s.error || (s.state === "AWAY" ? s.message : "");
+  const facts = [];
+  if (s.setup) {
+    facts.push(["Wi-Fi", s.ssid], ["Login page", s.origin], ["Last login", s.lastLogin ? when(s.lastLogin) : "None yet"]);
+    if (s.expires > Date.now()) facts.push(["Expected to expire", when(s.expires)]);
+    if (s.ended) facts.push(["Login last ended by", when(s.ended)]);
+    if (s.lastCheck) facts.push(["Last checked", when(s.lastCheck)]);
+    if (s.error && s.errorAt) facts.push(["Last problem", when(s.errorAt)]);
+  }
+  $("facts").replaceChildren(...facts.flatMap(([k, v]) => { const a = document.createElement("dt"), b = document.createElement("dd"); a.textContent = k; b.textContent = v; return [a, b]; }));
+  $("login").hidden = $("more").hidden = !s.setup;
+  $("setup").hidden = !!s.setup; $("cancel").hidden = !s.setup;
+}
+
+function find() {
+  busy("Looking for the login page…", () => {
+    const f = ctl("find"), s = ctl("status");
+    show(s); $("setup").hidden = false;
+    if (f.ssid) $("ssid").value = f.ssid;
+    if (f.origin) $("origin").value = f.origin;
+    $("found").textContent = f.origin ? "Found the login page. Check that these are right, then type your password."
+      : f.outcome === "ALREADY_ONLINE" ? "This Wi-Fi is already signed in, so its login page can't be found now. Try again when it asks for a login, or type the address." : f.error || "";
+  });
+}
+
+$("find").onclick = find;
+$("show").onchange = e => $("password").type = e.target.checked ? "text" : "password";
+$("login").onclick = () => busy("Signing in…", () => show(ctl("login")));
+$("change").onclick = () => { const s = ctl("status"); $("ssid").value = s.ssid || ""; $("origin").value = s.origin || ""; $("setup").hidden = false; $("cancel").hidden = false; $("password").focus(); };
+$("cancel").onclick = () => { $("password").value = ""; $("setup").hidden = true; };
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const input = [$("ssid").value, $("origin").value.trim(), $("password").value].join("\n") + "\n";
+  $("password").value = ""; $("show").checked = $("agree").checked = false; $("password").type = "password";
+  busy("Saving and signing in…", () => {
+    const s = ctl("save", input);
+    show(s);
+    if (!s.saved) { $("setup").hidden = false; $("found").textContent = s.error || "It was not saved"; }
+  });
+};
+// Shevery's page does not show confirm() boxes, so ask with a second tap.
+let sure = 0;
+$("forget").onclick = () => {
+  if (Date.now() > sure) {
+    sure = Date.now() + 6000; $("forget").textContent = "Tap again to turn off and delete";
+    setTimeout(() => $("forget").textContent = "Turn off and delete password", 6000);
+    return;
+  }
+  sure = 0; busy("Turning off…", () => { ctl("forget"); show(ctl("status")); });
+};
+
+show(ctl("open"));
+</script>
+</body>
+</html>
